@@ -1460,20 +1460,21 @@ tail_call:
 				ms_val *newenv = ms_new_env(env);
 				PUSH(newenv);
 				ms_val *params = g_nil, *ptail = NULL;
+				PUSH(params);	/* the parameter list: kept while the next bindings are evaluated */
 				ms_val *b = bindings;
 				while (!nilp(b)) {
 					ms_val *bind = pcar(b);
 					ms_val *val = ms_eval(CADR(bind), env);
 					env_define(newenv, pcar(bind), val);
 					ms_val *pc = mk_pair(pcar(bind), g_nil);
-					if (ptail == NULL) { params = pc; ms_protect_stack[ms_protect_top - 1] = newenv; }
+					if (ptail == NULL) { params = pc; ms_protect_stack[ms_protect_top - 1] = params; }
 					else ptail->u.pair.cdr = pc;
 					ptail = pc;
 					b = pcdr(b);
 				}
 				ms_val *fn = mk_lambda(params, body, newenv);
 				env_define(newenv, name, fn);
-				POPN(4);
+				POPN(5);
 				env = newenv;
 				ms_protect_stack[ms_protect_top - 1] = env;	/* this frame's env slot: newenv is kept while its body runs */
 				x = eval_body(body, env);
@@ -2855,7 +2856,11 @@ size_t ms_cell_size(void) { return sizeof(ms_val); }
  * having to get GC-safety right by hand. */
 
 void ms_def_builtin(const char *name, ms_builtin fn) {
-	env_define(ms_global_env, mk_sym(name), mk_fun(fn));
+	/* in this order: a symbol is kept (interned), the new function cell
+	 * is not until env_define -- C may evaluate arguments in any order */
+	ms_val *sym = mk_sym(name);
+	ms_val *f = mk_fun(fn);
+	env_define(ms_global_env, sym, f);
 }
 
 /* true if `name` is currently bound to something callable (a builtin
